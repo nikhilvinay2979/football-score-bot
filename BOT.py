@@ -5,9 +5,7 @@ from flask import Flask, request
 app = Flask(__name__)
 
 FOOTBALL_API_KEY = os.environ.get("FOOTBALL_API_KEY")
-WHATSAPP_TOKEN = os.environ.get("WHATSAPP_TOKEN")
-PHONE_NUMBER_ID = os.environ.get("PHONE_NUMBER_ID")
-VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", "football_bot_verify_123")
+TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 
 FOOTBALL_HEADERS = {"X-Auth-Token": FOOTBALL_API_KEY}
 
@@ -35,48 +33,32 @@ def get_live_or_today_matches():
     return "\n".join(lines)
 
 
-def send_whatsapp_message(to_number, text_body):
-    url = f"https://graph.facebook.com/v21.0/{PHONE_NUMBER_ID}/messages"
-    headers = {
-        "Authorization": f"Bearer {WHATSAPP_TOKEN}",
-        "Content-Type": "application/json",
-    }
+def send_telegram_message(chat_id, text):
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     payload = {
-        "messaging_product": "whatsapp",
-        "to": to_number,
-        "type": "text",
-        "text": {"body": text_body},
+        "chat_id": chat_id,
+        "text": text,
+        "parse_mode": "Markdown",
     }
-    requests.post(url, headers=headers, json=payload, timeout=10)
+    requests.post(url, json=payload, timeout=10)
 
 
-@app.route("/whatsapp", methods=["GET", "POST"])
-def whatsapp_webhook():
-    # 1. Meta Webhook Verification Handshake
-    if request.method == "GET":
-        mode = request.args.get("hub.mode")
-        token = request.args.get("hub.verify_token")
-        challenge = request.args.get("hub.challenge")
-        if mode == "subscribe" and token == VERIFY_TOKEN:
-            return challenge, 200
-        return "Verification failed", 403
+@app.route("/telegram", methods=["POST"])
+def telegram_webhook():
+    update = request.get_json(silent=True) or {}
+    message = update.get("message")
+    if message and "text" in message:
+        chat_id = message["chat"]["id"]
+        text = message["text"].strip().lower()
 
-    # 2. Incoming WhatsApp Messages
-    data = request.get_json(silent=True) or {}
-    try:
-        changes = data["entry"][0]["changes"][0]["value"]
-        if "messages" in changes:
-            msg = changes["messages"][0]
-            sender = msg["from"]
-            if msg.get("type") == "text":
-                text = msg["text"]["body"].strip().lower()
-                if any(k in text for k in ("score", "live", "match")):
-                    reply = get_live_or_today_matches()
-                else:
-                    reply = "Send *scores* or *live* to get today's football results!"
-                send_whatsapp_message(sender, reply)
-    except (KeyError, IndexError):
-        pass
+        if any(k in text for k in ("score", "live", "match")):
+            reply = get_live_or_today_matches()
+        elif text == "/start":
+            reply = "Welcome! Send *scores* or *live* to get today's football results."
+        else:
+            reply = "Send *scores* or *live* to get today's football results!"
+
+        send_telegram_message(chat_id, reply)
 
     return "OK", 200
 
