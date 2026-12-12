@@ -81,6 +81,9 @@ def telegram_webhook():
         send_telegram_message(chat_id, reply)
 
     return "OK", 200
+@app.route("/health", methods=["GET"])
+def health_check():
+    return "OK", 200
 
 
 if __name__ == "__main__":
